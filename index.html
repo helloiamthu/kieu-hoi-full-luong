@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Full luồng Kiều hối</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bàn đồ hoạ của một tờ báo lớn — tỉnh, chính xác, mỗi nhánh có kết cục rõ.
+   IDEA: một bản đồ hành trình đồng tiền: USD về VA → đơn → bán USD → VND tới người nhận.
+   PICTURE: dải hành trình 4 trạm ở đầu trang, rồi mỗi chặng một sơ đồ làn (swimlane) theo tác nhân.
+   COLOUR and TYPE: nền hồng nhạt, mực đen; teal = đi tiếp, claret = dừng, hổ phách = chờ/thử lại, xanh = chưa rõ/tra lại. Libre Franklin.
+   LAYOUT: tiêu đề + hành trình, hàng mục lục, mỗi chặng: sơ đồ làn + bảng rẽ nhánh; cuối: trạng thái, mã lỗi, thời gian, lưu ý. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5b4f4a,#c2b3ac);--card:light-dark(#fff7f4,#2a201c);--line:light-dark(#e7c6bd,#4a3a33);--ok:light-dark(#0d7680,#4fc1c9);--fail:light-dark(#990f3d,#ff7aa3);--wait:light-dark(#9a5b00,#f2b25c);--unk:light-dark(#2f5d8a,#8db8e8);--info:light-dark(#5b4f4a,#c2b3ac);--lane0:light-dark(#fff0eb,#241b17);--lane1:light-dark(#ffe9e2,#201814)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 6px;text-wrap:balance}
+h3{font-size:17px;margin:22px 0 8px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:17px;color:var(--mute)}
+.src{font-size:13px;color:var(--mute)}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font-size:.92em}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);background:var(--card);border-block:1px solid var(--line)}
+nav a{color:var(--ink);text-decoration:none;font-size:14px;font-weight:600;padding:10px 12px;border-radius:8px;min-height:44px;display:flex;align-items:center}
+nav a:hover,nav a:focus-visible{background:var(--bg);outline:2px solid var(--ok);outline-offset:-2px}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+section.band+section.band{border-top:1px solid var(--line)}
+.journey{margin-top:18px}
+.journey svg{width:100%;height:auto;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;margin:14px 0 0}
+.legend span{display:flex;align-items:center;gap:6px}
+.dot{width:12px;height:12px;border-radius:3px;display:inline-block}
+.fig{margin:16px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.fig figcaption{font-size:14px;color:var(--mute);padding:6px 8px 2px}
+.swim svg{display:block;width:100%;height:auto}
+.rows{display:grid;gap:10px;margin-top:14px}
+.row{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:14px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.row b{font-size:15px}
+.row ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.row li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;font-size:15px;align-items:start}
+.k{font-size:12px;font-weight:800;border-radius:6px;padding:2px 6px;text-align:center;white-space:nowrap;color:#fff}
+.k.ok{background:var(--ok)}.k.fail{background:var(--fail)}.k.wait{background:var(--wait)}.k.unk{background:var(--unk)}.k.info{background:transparent;color:var(--mute);border:1px solid var(--line)}
+:root[data-theme=dark] .k:not(.info){color:#1c1512}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .k:not(.info){color:#1c1512}}
+@media(max-width:700px){.row{grid-template-columns:1fr}.row li{grid-template-columns:1fr;gap:2px}.k{justify-self:start}}
+.sms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px;margin-top:14px}
+.sm{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.sm h3{margin:0 0 10px}
+.chain{display:flex;flex-wrap:wrap;gap:10px 0;align-items:flex-start}
+.st{display:flex;flex-direction:column;gap:6px;max-width:190px}
+.pill{border:2px solid var(--ok);border-radius:8px;padding:5px 8px;font-size:13px;font-weight:800;overflow-wrap:anywhere;background:var(--bg)}
+.pill small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.arrow{align-self:flex-start;padding:8px 6px 0;color:var(--mute);font-weight:800}
+.br{border-left:2px dashed var(--line);margin-left:10px;padding-left:8px;display:grid;gap:6px}
+.br .pill{font-size:12.5px}
+.br .pill.fail{border-color:var(--fail)}.br .pill.wait{border-color:var(--wait)}.br .pill.unk{border-color:var(--unk)}
+.note{font-size:14px;color:var(--mute);margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:800}
+td.n{white-space:nowrap}
+.callout{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--fail);border-radius:10px;padding:14px 18px;margin-top:14px}
+.callout li{margin:4px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band" id="tong-quan"><div class="wrap">
+<h1>Kiều hối VDF: USD về VA, bán lấy VND, chi tới người nhận</h1>
+<p class="lede">Toàn bộ luồng theo spec <code>remitt-corridor-spec</code> bản 07/12/2026 (SRS dựng từ code staging + DD). Mỗi chặng có sơ đồ làn theo tác nhân và bảng rẽ nhánh: đi tiếp, dừng, chờ thử lại, hay chưa rõ phải tra lại.</p>
+<figure class="journey">
+<svg viewBox="0 0 960 250" role="img" aria-label="Hành trình đồng tiền qua 4 chặng: USD về VA, tạo đơn, bán USD, chi VND cho người nhận">
+<defs><marker id="jh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="13" fill="currentColor" text-anchor="middle">
+<text x="480" y="22" font-weight="800" font-size="14">VTeam / VV (đối tác) gọi API của VDF</text>
+<line x1="70" y1="34" x2="890" y2="34" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
+<line x1="166" y1="120" x2="294" y2="120" stroke="var(--ok)" stroke-width="5" marker-end="url(#jh)" color="var(--ok)"/>
+<line x1="406" y1="120" x2="534" y2="120" stroke="var(--ok)" stroke-width="5" marker-end="url(#jh)" color="var(--ok)"/>
+<line x1="646" y1="120" x2="774" y2="120" stroke="var(--ok)" stroke-width="5" marker-end="url(#jh)" color="var(--ok)"/>
+<g><circle cx="120" cy="120" r="46" fill="var(--card)" stroke="var(--ok)" stroke-width="3"/><text x="120" y="133" font-size="36" font-weight="800" fill="var(--ok)">$</text>
+<text x="120" y="190" font-weight="800">1. USD về VA</text><text x="120" y="208" fill="var(--mute)">NOTI-01 · TXN-01 · API 3</text></g>
+<g><circle cx="360" cy="120" r="46" fill="var(--card)" stroke="var(--ok)" stroke-width="3"/><rect x="342" y="96" width="36" height="46" rx="4" fill="none" stroke="var(--ok)" stroke-width="3"/><line x1="350" y1="110" x2="370" y2="110" stroke="var(--ok)" stroke-width="3"/><line x1="350" y1="120" x2="370" y2="120" stroke="var(--ok)" stroke-width="3"/><line x1="350" y1="130" x2="364" y2="130" stroke="var(--ok)" stroke-width="3"/>
+<text x="360" y="190" font-weight="800">2. Tạo &amp; xác nhận đơn</text><text x="360" y="208" fill="var(--mute)">API 1 · API 2 · Xác nhận</text></g>
+<g><circle cx="600" cy="120" r="46" fill="var(--card)" stroke="var(--ok)" stroke-width="3"/><path d="M578 110h40m-8-8l8 8-8 8M622 132h-40m8-8l-8 8 8 8" fill="none" stroke="var(--ok)" stroke-width="3"/>
+<text x="600" y="190" font-weight="800">3. Lô chi, bán USD</text><text x="600" y="208" fill="var(--mute)">API 4 · BAL-02 · FX-02/03/04</text></g>
+<g><circle cx="840" cy="120" r="46" fill="var(--card)" stroke="var(--ok)" stroke-width="3"/><circle cx="840" cy="106" r="11" fill="none" stroke="var(--ok)" stroke-width="3"/><path d="M818 144c2-16 12-22 22-22s20 6 22 22" fill="none" stroke="var(--ok)" stroke-width="3"/>
+<text x="840" y="190" font-weight="800">4. Chi VND, báo kết quả</text><text x="840" y="208" fill="var(--mute)">BAL-01 · TRF-01/02/04 · API 5</text></g>
+<line x1="70" y1="226" x2="890" y2="226" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
+<text x="480" y="244" font-weight="800" font-size="14">MBV (ngân hàng): tài khoản Master USD / VND, VA, tỷ giá, lệnh chuyển</text>
+</g></svg>
+</figure>
+<div class="legend"><span><i class="dot" style="background:var(--ok)"></i>Đi tiếp / thành công</span><span><i class="dot" style="background:var(--fail)"></i>Dừng / thất bại</span><span><i class="dot" style="background:var(--wait)"></i>Chờ, thử lại sau</span><span><i class="dot" style="background:var(--unk)"></i>Chưa rõ kết quả, tra lại</span><span><i class="dot" style="border:1px solid var(--line)"></i>Ghi chú</span></div>
+<p class="src" style="margin-top:12px">Tác nhân: <b>VV</b> = VTeam / VV Remit (đối tác gọi API), <b>VDF</b> = hệ thống (connector, funding, verification, payout, notification), <b>MBV</b> = ngân hàng, <b>Tổ chức gửi</b> = bên chuyển USD từ nước ngoài, <b>Người nhận</b> tại Việt Nam. Mọi API đối tác đi qua xác thực chung: token 15 phút, chữ ký Sign, Request-Id dùng một lần, X-Timestamp, trạng thái tenant.</p>
+</div></header>
+
+<nav class="scroll" aria-label="Các chặng">
+<a href="#va">0. Chuẩn bị VA</a><a href="#tien-ve">1. Tiền về</a><a href="#nguoi-nhan">2a. Báo giá &amp; người nhận</a><a href="#don">2b. Tạo &amp; xác nhận đơn</a><a href="#lo">3a. Lô chi &amp; đối chiếu</a><a href="#ban-usd">3b. Kiểm USD &amp; bán USD</a><a href="#chi-tien">4a. Kiểm VND &amp; chi tiền</a><a href="#ket-qua">4b. Báo kết quả</a><a href="#trang-thai">Trạng thái</a><a href="#ma-loi">Mã lỗi MBV</a><a href="#thoi-gian">Thời gian &amp; cấu hình</a><a href="#luu-y">Điểm chờ BA</a>
+</nav>
+
+<main id="phases"></main>
+
+<section class="band" id="trang-thai"><div class="wrap">
+<h2>Các máy trạng thái</h2>
+<p class="lede">Hàng trên là đường đi chính; nhánh rủ xuống dưới mỗi trạng thái là lối rẽ, màu viền cho biết kết cục.</p>
+<div class="sms" id="sms"></div>
+</div></section>
+
+<section class="band" id="ma-loi"><div class="wrap">
+<h2>Mã lỗi MBV: retry, không retry, tra lại, giao dịch lại</h2>
+<p class="lede">Chỉ mã có trong danh sách cấu hình (<code>remitt.corridor.mbv.error-codes.*</code> ở application.properties của connector, không nằm trong DB) mới là MBV từ chối rõ ràng. Mã ngoài danh sách, 5xx, timeout, 401, HTTP 200 có reason khác SUCCESS ⇒ <b>chưa rõ kết quả, tra lại, không tạo lệnh thay thế</b>. Bản đủ 77 dòng: <code>TRA-CUU_Kieu hoi_Xu ly ma loi MBV_20261207.xlsx</code>.</p>
+<div class="scroll"><table class="stack" id="errt"></table></div>
+</div></section>
+
+<section class="band" id="thoi-gian"><div class="wrap">
+<h2>Thời gian chờ, nhịp quét và hạn mức mặc định</h2>
+<p class="lede">Giá trị mặc định trong spec; phần lớn cấu hình được theo tenant hoặc theo service.</p>
+<div class="scroll"><table class="stack" id="timet"></table></div>
+</div></section>
+
+<section class="band" id="luu-y"><div class="wrap">
+<h2>Chỗ spec VDF chưa theo kịp đặc tả MBV 04/12</h2>
+<div class="callout"><ul id="todo"></ul></div>
+<p class="src" style="margin-top:14px">Nguồn: SRS <code>NTAPP-output/Stage_1_Discovery/srs</code> (00, 01, 02, 03, 04, 06, 10, 12), DD INT-EXT-01 §4.2.1, BE-CON-13, BE-CON-36, BE-CON-37 tại commit b7b6b4c; Confluence 3.3.42 (pageId 109262824); dữ liệu staging remitt_corridor_connector ngày 07/12/2026.</p>
+</div></section>
+
+<script>
+{
+const P=[
+{id:'va',t:'0. Chuẩn bị: tạo và quản lý VA',d:'Mỗi tổ chức gửi có VA (tài khoản ảo) tại MBV theo thị trường. Tiền USD đi vào VA; VA phải ACTIVE thì mới tạo đơn và chi được.',
+ lanes:['VV','VDF','MBV'],
+ steps:[[0,'Gọi API|tạo VA',''],[1,'Kiểm tra|tenant, thị trường',''],[2,'Tạo VA','VA-01'],[1,'Trả kết quả','hoặc PROCESSING'],[1,'Kiểm lại|định kỳ','VA-02 / VA-01'],[0,'Nhận kết quả','webhook VA']],
+ rows:[
+ ['API tạo VA (VA-01)',[['ok','MBV tạo xong → yêu cầu SUCCEEDED, VA vào sổ ở ACTIVE'],['fail','MBV từ chối (BATCH_SIZE_EXCEEDED, DUPLICATE_PARTNER_REFERENCE, AGENT_ACCOUNT_VA_ALREADY_EXISTS, ACCOUNT_NOT_FOUND, INVALID_PARAM, COUNTRY_CODE_INVALID, VA_FCY_ACCOUNT_LIMIT_EXCEEDED…) → FAILED'],['unk','Timeout, 5xx, mã khác → trả VV PROCESSING']]],
+ ['Kiểm lại yêu cầu tạo VA',[['unk','Định kỳ tra VA-02; MBV báo VA_NOT_FOUND → gọi lại VA-01'],['ok','Thấy VA ACTIVE → SUCCEEDED'],['info','Kết quả cuối báo VV qua webhook kết quả VA, chỉ với yêu cầu đã trả PROCESSING. VV cũng tự tra được bằng API tra cứu yêu cầu tạo VA']]],
+ ['API đổi trạng thái VA',[['wait','Tạm dừng (MBV CLOSE) → SUSPENDED: tiền về vẫn ghi có, chặn giao dịch mới'],['ok','Mở lại (MBV REOPEN) → ACTIVE'],['fail','Đóng → CLOSED (cuối): tiền về sau đó thành khoản treo. VA PENDING (dữ liệu cũ) chỉ được chuyển CLOSED']]]]},
+{id:'tien-ve',t:'1. Tiền về: USD vào VA và báo VV',d:'Tổ chức gửi chuyển USD vào VA. MBV đẩy báo có (NOTI-01); VDF ghi có đúng VA rồi báo VV (API 3) để VV lập lô chi tham chiếu irNo. Đối soát sao kê mỗi 15 phút bắt các khoản bị lỡ.',
+ lanes:['Tổ chức gửi','MBV','VDF','VV'],
+ steps:[[0,'Chuyển USD|vào VA',''],[1,'Ghi có tài khoản|Master USD',''],[1,'Đẩy báo có','NOTI-01'],[2,'Kiểm chữ ký,|chống trùng','trả 200 có ký'],[2,'Ghi nhận|tiền về','RECEIVED / treo'],[3,'Nhận báo|tiền về','API 3 (irNo)']],
+ rows:[
+ ['NOTI-01: định dạng và chữ ký',[['fail','Content-Type sai → 400 INVALID_REQUEST'],['fail','Chữ ký sai, thiếu, lệch giờ quá ±5 phút → cách ly (AUTH_FAIL), 400 INVALID_SIGNATURE'],['fail','Sai trường, độ dài, operation, amount ≤ 0 → cách ly (SCHEMA_INVALID), 400 INVALID_PARAM']]],
+ ['NOTI-01: chống trùng, lọc giao dịch',[['ok','requestId đã nhận → trả 200 như lần đầu, không xử lý lại (nhớ 400 ngày)'],['info','Ghi nợ (DEBIT) hoặc loại tiền khác USD → chỉ lưu dấu, trả 200'],['fail','Số tiền quá 2 số lẻ (AMOUNT_SCALE_INVALID), mã tham chiếu có ":" / ký tự lạ / đã dùng cho khoản khác (REFERENCE_INVALID) → cách ly, vẫn trả 200']]],
+ ['NOTI-01: ghi khoản báo có',[['ok','Ghi được → 200 kèm chữ ký VDF → Tiến trình ghi nhận tiền về'],['unk','Lỗi ghi → 500 INTERNAL_ERROR; thiếu khoá ký / cấu hình → 503 (không bao giờ trả 200 không ký). MBV gửi lại cùng requestId']]],
+ ['Ghi nhận tiền về',[['info','Xác định tenant theo thứ tự: dấu đã ghi của khoản này → chủ VA → tenant duy nhất có VA liên kết tài khoản Master → tenant hệ thống. Chống ghi có trùng theo (tenant, ngân hàng, Master, mã tham chiếu, chiều)'],['ok','VA ACTIVE hoặc SUSPENDED → hạch toán kép, khoản tiền về RECEIVED, tạo thông báo API 3'],['wait','Không có VA / không có trong sổ (UNKNOWN_VA_SUSPENSE), VA CLOSED (MISDIRECTED_CREDIT), VA PENDING, trùng mã tham chiếu (REFERENCE_COLLISION) → khoản treo SUSPENSE, cảnh báo SUSPENSE_CREATED'],['info','Thấy lại khoản đã ghi: số tiền khác → cảnh báo AMOUNT_MISMATCH, không đổi; khoản SUSPENSE nay có VA hợp lệ → ra RECEIVED, báo API 3']]],
+ ['API 3: báo tiền về cho VV',[['ok','VV trả 2xx → DELIVERED (VDF không đọc thân phản hồi)'],['wait','401, 403, 408, 429, 5xx, timeout → gửi lại 30 giây, gấp đôi tới 15 phút, quét mỗi 10 giây; quá 10 lần cảnh báo; quá 72 giờ → REJECTED (VV_DELIVERY_RETRY_EXPIRED)'],['fail','HTTP khác → REJECTED (VV_DELIVERY_REJECTED); tenant đã đóng → REJECTED (VV_DELIVERY_TENANT_CLOSED)']]],
+ ['Đối soát bù TXN-01',[['info','Mỗi 15 phút, cửa sổ từ 24 giờ trước tới 10 phút trước, tối đa 20 trang × 100 dòng / tài khoản Master USD'],['ok','Dòng chưa có, từng bị cách ly, hoặc đổi số tiền / VA → ghi nhận lại, đưa vào ghi nhận tiền về'],['fail','Mã tham chiếu trùng khoản khác → cách ly dòng; xung đột tenant → cảnh báo RECON_ACCOUNT_TENANT_CONFLICT'],['wait','MBV lỗi, quá 20 trang → lượt của tài khoản FAILED; 4 lượt lỗi liên tiếp → cảnh báo RECON_FAILED_STREAK']]],
+ ['Khoản treo và gán lại VA',[['info','VV xem danh sách khoản treo, đề xuất gán vào VA → PENDING_APPROVAL. Nhắc khoản treo cho vận hành 08:00 hằng ngày. (Confluence đã đánh dấu nhóm gán lại VA là Retired)'],['ok','Vận hành duyệt → APPLYING, gọi TXN-04 → SUCCEEDED, khoản treo ra RECEIVED'],['fail','Vận hành từ chối → REJECTED; TXN-04 từ chối → FAILED'],['unk','TXN-04 chưa rõ / kẹt APPLYING → UNCERTAIN; chỉ đóng SUCCEEDED khi thấy tiền về trên VA đề xuất; cảnh báo sau 24 giờ']]]]},
+{id:'nguoi-nhan',t:'2a. Báo giá và xác thực người nhận',d:'Trước khi tạo đơn, VV hỏi tỷ giá tham khảo và xác thực tài khoản người nhận (API 1). Khớp tên thì VDF cấp vdsAccountId, dùng được 24 giờ.',
+ lanes:['VV','VDF','MBV'],
+ steps:[[0,'Hỏi tỷ giá','API báo giá'],[2,'Tỷ giá|tham khảo','FX-01'],[1,'Trừ markup,|trả tỷ giá','không lưu'],[0,'Xác thực|người nhận','API 1'],[2,'Tra tên|thụ hưởng','TRF-01 / ví VTM'],[1,'So tên,|cấp mã','vdsAccountId'],[0,'Giữ mã|24 giờ','để tạo đơn']],
+ rows:[
+ ['API báo giá (chỉ tham khảo)',[['ok','USD/VND = tỷ giá mua chuyển khoản MBV × (1 − markup), làm tròn xuống 8 số lẻ; VND/USD = 1 ÷ tỷ giá đó, làm tròn lên. Không lưu, không giữ giá cho đơn'],['fail','Thân sai → 400 VALIDATION; chưa cấu hình markup hoặc ngoài 0 ≤ markup &lt; 1 → 400 MISSING_FX_CONF'],['unk','MBV lỗi / không có tỷ giá → 503 FX_RATE_UNAVAILABLE; quá thời gian → 504 mã 32']]],
+ ['API 1: kiểm tra đầu vào',[['fail','Thiếu trường, sai độ dài, payeeAccountType khác Bank_Account / E_Wallet (phân biệt hoa thường), Bank_Account thiếu số TK hoặc mã ngân hàng → 400 VALIDATION'],['fail','SĐT sai định dạng (84 + 11 số, hoặc 0 + 10 số) → 200 FAILURE, không tra']]],
+ ['API 1: tra tên chủ tài khoản',[['info','Bank_Account: TRF-01 (mã ngân hàng MBV → INHOUSE, khác → liên ngân hàng). E_Wallet: tên chủ ví Viettel Money. Mỗi lần gọi đều tra lại'],['fail','BENEFICIARY_ACCOUNT_INVALID, BENEFICIARY_BANK_CODE_INVALID, ví không có nguồn tiền MB hoạt động → 200 FAILURE'],['unk','MBV lỗi khác, timeout, chưa xác định ngân hàng đối tác → 200 RETRYABLE_FAILURE (VV gọi lại với Request-Id mới)']]],
+ ['API 1: so tên và cấp mã',[['info','So tập từ: bỏ dấu, đ → D, gộp khoảng trắng, chữ hoa; không xét thứ tự từ, thiếu hoặc thừa một từ là lệch'],['fail','Tên lệch → 200 FAILURE'],['ok','Khớp → lưu kết quả; tài khoản cũ giữ vdsAccountId cũ, mới thì cấp mã mới. Hiệu lực 24 giờ theo tenant'],['unk','Lưu lỗi → RETRYABLE_FAILURE']]]]},
+{id:'don',t:'2b. Tạo đơn (API 2) và xác nhận đơn',d:'VDF chốt tỷ giá đơn từ MBV, tính tiền, cấp mã đơn với hạn xác nhận. VV phải xác nhận CONFIRMED trước hạn thì đơn mới được chi trong lô.',
+ lanes:['VV','VDF','MBV','Người nhận'],
+ steps:[[0,'Tạo đơn','API 2'],[1,'Kiểm VA,|người nhận',''],[2,'Tỷ giá','FX-01'],[1,'Chốt tỷ giá,|tính tiền','đơn INIT'],[0,'Xác nhận đơn','trước hạn 300 giây'],[1,'Chốt đơn','CONFIRMED'],[3,'SMS|xác nhận đơn','']],
+ rows:[
+ ['API 2: đầu vào và chống trùng',[['fail','vvRemitOrderId sai định dạng → 400 INVALID_REMIT_CODE_FORMAT (ưu tiên); gửi cả 2 cặp số tiền, có khoá đã bỏ (lockedRate, quotationId…), thiếu trường → 400 VALIDATION'],['ok','Cùng mã đơn VV, cùng nội dung → trả lại kết quả lần đầu (200), không hỏi lại tỷ giá'],['fail','Cùng mã, khác nội dung → 409 DUPLICATE_ORDER_CHANGED'],['unk','Không đọc được đơn đã lưu → 503 STORED_ORDER_UNREADABLE']]],
+ ['API 2: VA và người nhận',[['fail','VA không tồn tại, không thuộc tenant, không ACTIVE → 400 VA_INVALID'],['fail','400 INVALID_ACCOUNT_ID · PAYEE_NAME_MISMATCH · PAYEE_VERIFICATION_EXPIRED (xác thực quá 24 giờ)'],['unk','Không tra được VA → 503 VA_STATUS_UNAVAILABLE; quá thời gian → 504 mã 32']]],
+ ['API 2: chốt tỷ giá (FX-01)',[['ok','Tỷ giá đơn = buyRateTransfer × (1 − markup), làm tròn xuống 8 số lẻ; mỗi lần tạo đơn hỏi tỷ giá mới'],['fail','Chưa cấu hình markup → 400 MISSING_FX_CONF'],['unk','MBV lỗi → 503 FX_RATE_UNAVAILABLE; timeout → 504 mã 32'],['info','Sắp có (RQ-061): kiểm chênh lệch tỷ giá vốn với khoá connector.fx.cost_rate_spread.USD_VND = 90. Code chưa lên staging; lên mà thiếu cấu hình thì mọi lần tạo đơn trả 503']]],
+ ['API 2: tính tiền, tạo đơn',[['info','Chốt USD: VND = USD × tỷ giá, làm tròn xuống tới đồng. Chốt VND: USD = VND ÷ tỷ giá, làm tròn lên 2 số lẻ'],['fail','VND = 0 → 400 VALIDATION; vượt hạn mức 500.000.000 VND → 400 ORDER_AMOUNT_EXCEEDS_LIMIT'],['ok','Cấp vdfOrderId (26 ký tự), hạn xác nhận = bây giờ + 300 giây (60–3600 theo tenant), đơn INIT → Tiến trình ghi nhận đơn (đánh thức lô đang chờ khai báo)'],['unk','503 MONEY_OVERFLOW, INGEST_IN_PROGRESS, INGEST_LOCK_UNAVAILABLE, DUPLICATE_ORDER_UNVERIFIABLE, 500 INTERNAL → VV gửi lại cùng mã, cùng nội dung']]],
+ ['Xác nhận đơn',[['fail','Thân sai → 400 VALIDATION; không thấy đơn (kể cả đơn của tenant khác) → 400 ORDER_NOT_FOUND'],['fail','Đơn đã chốt → 400 ALREADY_CONFIRMED kèm trạng thái; đơn EXPIRED hoặc đã tới hạn (bằng hạn cũng tính) → chuyển EXPIRED, 400 ORDER_EXPIRED'],['fail','Lệch 1 trong 5 giá trị orderAmount, orderCurrency, interAmount, interCurrency, lockedRate → 400 CONFIRM_FAILED, đơn giữ INIT (gửi lại đúng trước hạn được)'],['ok','CONFIRMED (lưu paidAt, paymentRef, sms) → gửi SMS xác nhận; CANCELLED / REJECTED → dừng, không xử lý tiếp'],['unk','Đơn đang bị khoá, lỗi ghi → 504 mã 32; gọi lại với Request-Id mới, nếu lần trước đã ghi thì nhận ALREADY_CONFIRMED']]],
+ ['Đóng đơn quá hạn và SMS',[['fail','Định kỳ: đơn INIT quá hạn xác nhận → EXPIRED'],['wait','SMS xác nhận đơn gửi lỗi → gửi lại, quá 3 lần → FAILED']]]]},
+{id:'lo',t:'3a. Gửi lô chi (API 4) và đối chiếu với đơn',d:'VV gom các đơn đã CONFIRMED thành lô 1–1000 dòng. VDF trả biên nhận ngay, rồi đối chiếu từng dòng với đơn đã khai báo. Một dòng lỗi là từ chối cả lô.',
+ lanes:['VV','VDF'],
+ steps:[[0,'Gửi lô chi','API 4, 1–1000 dòng'],[1,'Kiểm hình thức,|chống trùng',''],[0,'Nhận biên nhận','202 PROCESSING'],[1,'Chờ đủ đơn|khai báo','hạn 600 giây'],[1,'Đối chiếu|từng đơn','L B A E G D C'],[1,'Lô đạt','→ kiểm USD']],
+ rows:[
+ ['API 4: hình thức',[['fail','Thiếu trường, sai độ dài, vvRemitBatchId có ":", ngoài 1–1000 dòng, payoutMethod khác E_Wallet / BANK_ACCOUNT, loại tiền không đủ 3 ký tự → 400 VALIDATION; mã đơn VV sai → 400 INVALID_REMIT_CODE_FORMAT'],['unk','Cùng mã lô đang xử lý quá 3 giây → 503 INGEST_IN_PROGRESS / INGEST_LOCK_UNAVAILABLE; lỗi ghi → 500 INTERNAL (VV gửi lại cùng mã lô)']]],
+ ['API 4: chống trùng lô',[['ok','Mã lô đã nhận → trả lại biên nhận lần đầu (200), bỏ qua nội dung mới; không đọc lại được → 409 STATE_CONFLICT'],['ok','Lô mới → cấp vdfBatchId và vdfPayoutId từng dòng, trả 202 PROCESSING. Biên nhận chưa phải kết quả. Tenant tạm dừng vẫn được gửi lô']]],
+ ['Chờ khai báo, kiểm VA',[['wait','Lô AWAITING_DECLARATION; xét lại khi có đơn mới (API 2) và mỗi 60 giây'],['fail','VA của lô không tồn tại / không hoạt động / không xác định được tổ chức gửi → REJECTED (VA_INVALID)'],['info','Trước khi đối chiếu: đóng các đơn INIT đã quá hạn (EXPIRED); lô quá hạn khai báo thì lấy lại đơn còn thiếu từ sổ đơn']]],
+ ['Đối chiếu từng đơn (dừng ở lỗi đầu tiên)',[['fail','L: đơn đang nằm trong lô khác chưa kết thúc → ORDER_IN_ANOTHER_BATCH'],['fail','B: đơn đã bị đóng → ORDER_PREVIOUSLY_REJECTED'],['fail','A: đơn lặp lại trong cùng lô → DUPLICATE_ORDER_IN_BATCH'],['fail','E: số tiền dòng không hợp lệ → LINE_INVALID'],['wait','G: đơn chưa khai báo (API 2) → DECLARATION_MISSING, chờ tới hạn'],['fail','D: lệch 1 trong 7 thông tin (mã đơn VDF, loại tiền và số tiền VND / USD, tỷ giá, VA) → DECLARATION_MISMATCH'],['fail','C: khớp nhưng chưa CONFIRMED → INVALID_CONFIRMED_STATUS'],['ok','I: còn lại là đạt (đơn đã PAID vẫn đạt)']]],
+ ['Kết luận lô',[['ok','Mọi đơn đạt → AWAITING_GATE, sang kiểm USD ngay'],['fail','Có dòng lỗi, hoặc quá hạn mà vẫn thiếu đơn → REJECTED cả lô: dòng lỗi mang mã riêng, dòng khác BATCH_REJECTED. Không đóng đơn, VV gửi lại trong lô mới'],['wait','Chỉ còn đơn chưa khai báo, chưa quá hạn → giữ chờ; quá hạn mà không lấy lại được đơn → không từ chối, cảnh báo BATCH_DECLARATION_PULL_FAILED']]]]},
+{id:'ban-usd',t:'3b. Kiểm USD về VA và bán USD cho MBV',d:'USD của cả lô phải nằm sẵn trên VA. Đủ thì giữ lại và bán một lệnh cho toàn bộ USD của lô; lệnh chưa rõ kết quả thì tra, không bán lần hai.',
+ lanes:['VDF','MBV'],
+ steps:[[0,'Tính USD|khả dụng',''],[1,'Số dư VA','BAL-02'],[0,'Đủ USD:|giữ, đơn PAID',''],[1,'Báo giá bán','FX-02'],[0,'Kiểm báo giá,|trần lệch giá',''],[1,'Bán USD','FX-03'],[0,'Ghi kết quả|bán','FX-04 nếu chưa rõ']],
+ rows:[
+ ['Kiểm USD về VA (BAL-02)',[['info','Chạy ngay khi lô AWAITING_GATE và mỗi 60 giây. USD khả dụng = số dư VA trên Master USD − USD đang giữ cho lô khác cùng VA − đệm (mặc định 0). Không có hạn chờ'],['ok','Tổng USD lô ≤ khả dụng → AUTHORIZED_FOR_CONVERSION, giữ USD, mọi đơn payout_status = PAID → bán USD'],['fail','Thiếu USD → REJECTED_INSUFFICIENT_FUNDS (mọi dòng INSUFFICIENT_FUNDS, đơn giữ INIT); VA ngừng hoạt động → REJECTED (VA_INVALID)'],['wait','VA_NOT_FOUND, ACCOUNT_NOT_FOUND, MBV lỗi, timeout, thiếu chỉ vì lô khác vừa giữ → giữ AWAITING_GATE, kiểm lại lượt sau; cảnh báo BATCH_BALANCE_NOT_FOUND, VA_MASTER_ACCOUNT_UNRESOLVED, BATCH_GATE_UNAVAILABLE']]],
+ ['Báo giá bán (FX-02)',[['fail','Trần lệch tỷ giá của tenant chưa cấu hình / sai → không bán, cảnh báo FX_SELL_CONFIG_INVALID (sửa xong thì lượt sau bán)'],['info','Lệnh trước bị từ chối vì ACCOUNT_BALANCE_INSUFFICIENT / VA_ACCOUNT_NOT_ACTIVE mà báo giá cũ còn trên 60 giây → dùng lại, bỏ qua FX-02'],['info','DUPLICATE_REQUEST_ID → gọi lại ngay 1 lần với mã yêu cầu mới'],['wait','RATE_UNAVAILABLE, timeout, 5xx → xin lại sau 5 phút'],['wait','Mã khác (AMOUNT_INVALID, ACCESS_DENIED, OUTSIDE_BUSINESS_HOURS, FX_LIMIT_EXCEEDED…) → xin lại sau 30 phút, cảnh báo SELL_FAILED_NON_RETRYABLE khi mã đổi']]],
+ ['Kiểm báo giá, trần lệch tỷ giá',[['info','Báo giá hợp lệ: đúng yêu cầu, có quoteId, loại tiền VND, có tỷ giá, còn hiệu lực ≥ 5 giây. Độ lệch = (VND phải chi − VND báo giá) ÷ VND phải chi'],['ok','Độ lệch trong trần → bán'],['ok','Vượt trần, tenant bật Cờ bán vượt trần (mặc định bật) và VND thiếu ≤ Trần cứng × VND phải chi → bán vượt trần, đánh dấu lệnh'],['wait','Cờ tắt, vượt Trần cứng, cờ / Trần cứng sai → chờ, xin lại báo giá sau 5 phút, cảnh báo RATE_CEILING_EXCEEDED kèm lý do'],['wait','Báo giá sai loại tiền (QUOTE_OFF_SPEC) → thử lại sau 5 phút']]],
+ ['Gửi lệnh bán (FX-03)',[['ok','SUCCEEDED đủ mã lệnh, số tiền, tỷ giá, mã tham chiếu → lô đã bán; bán vượt trần → cảnh báo OVER_CEILING_SOLD (xử lý lỗ tỷ giá thủ công)'],['info','QUOTE_ALREADY_USED → xin báo giá mới 1 lần, kiểm trần lại, gửi lại cùng mã giao dịch'],['wait','QUOTE_EXPIRED, QUOTE_NOT_FOUND, QUOTE_MISMATCH, RATE_NOT_ACCEPTABLE → REJECTED, lệnh mới mã mới sau 5 phút'],['wait','FAILED, hoặc VA_NOT_FOUND, VA_ACCOUNT_NOT_ACTIVE, SOURCE_ACCOUNT_INVALID, ACCOUNT_CURRENCY_MISMATCH, ACCOUNT_BALANCE_INSUFFICIENT → lệnh mới mã mới sau 30 phút, cảnh báo'],['unk','PROCESSING, UNKNOWN, timeout, 5xx, mã chưa phân loại, SUCCEEDED thiếu trường → giữ lệnh mở, tra FX-04 sau 30 giây, KHÔNG tạo lệnh mới']]],
+ ['Tra lệnh bán (FX-04)',[['info','TRANSACTION_NOT_FOUND khi lệnh SENDING / UNKNOWN → gửi lại FX-03 cùng mã giao dịch'],['fail','TRANSACTION_NOT_FOUND khi lệnh PROCESSING → cảnh báo FX_SELL_STATUS_CONTRADICTION, không gửi lại'],['fail','HISTORY_LIMIT_EXCEEDED → dừng tự tra, cảnh báo MANUAL_RECONCILIATION_REQUIRED (đối soát tay)'],['wait','INVALID_REQUEST, INVALID_PARAM, INVALID_SIGNATURE, ACCESS_DENIED → tra lại sau 30 phút'],['unk','Lỗi khác → tra tiếp; lệnh mở quá 30 phút → cảnh báo SELL_STUCK. Lô còn chờ bán được nhắc lại 08:00 hằng ngày']]]]},
+{id:'chi-tien',t:'4a. Kiểm VND và chi tiền cho người nhận',d:'VND bán được về tài khoản Master VND của lô. Đủ tiền thì phát một lệnh chi cho mỗi dòng; mỗi lệnh đối chiếu lại người nhận rồi chuyển qua MBV. Mỗi đơn chỉ chi một lần.',
+ lanes:['VDF','MBV','Người nhận'],
+ steps:[[1,'Số dư VND','BAL-01'],[0,'Đủ VND:|phát lệnh chi','từng dòng'],[0,'Đối chiếu|người nhận',''],[1,'Số dư VND','BAL-01'],[0,'Giữ tiền|cho lệnh','RESERVED'],[1,'Tra VA,|tên thụ hưởng','VA-02 / TRF-01'],[1,'Chuyển VND','TRF-02'],[2,'Nhận tiền,|SMS','SETTLED']],
+ rows:[
+ ['Nhận kết quả bán, kiểm VND (BAL-01)',[['info','Ghi kết quả bán (chống trùng theo mã giao dịch bán), hạch toán USD → đã bán, VND về → VND chờ chi. Chạy khi có kết quả bán và mỗi 60 giây'],['fail','Kết quả bán không khớp lô (lô sai trạng thái, bán hơn 1 lần, số USD khác tổng lô, vượt trần) → đánh dấu bất thường, không chi, cảnh báo'],['fail','Mọi đơn của lô đã bị đóng → PAYOUT_FAILED'],['wait','Khả dụng − VND đang giữ &lt; tổng VND cần chi → HELD_INSUFFICIENT_VND (TOPUP_REQUIRED), cảnh báo nạp tiền khi số thiếu đổi, kiểm lại mỗi 60 giây'],['wait','Không đọc được số dư / không xác định được tài khoản VND → HELD_INSUFFICIENT_VND (BALANCE_UNREADABLE)'],['ok','Đủ → PAYOUT_AUTHORIZED, giữ VND, phát 1 lệnh chi cho mỗi dòng còn chi được']]],
+ ['Đối chiếu người nhận',[['wait','Đơn chưa khai báo, chưa có lệnh chi theo lô, tài khoản chưa có tên do ngân hàng trả → giữ AWAITING_CONFIRMATION'],['fail','Tài khoản khác vdsAccountId → REJECTED (DESTINATION_MISMATCH); tên lệch → REJECTED (NAME_MISMATCH). Đơn bị đóng, không nhắn tin người nhận'],['ok','Đạt → AUTHORIZED']]],
+ ['Kiểm số dư từng lệnh, giữ tiền',[['wait','Thiếu, hoặc không đọc được số dư → DEFERRED_INSUFFICIENT_FUNDS, chi lại mỗi 60 giây, không giới hạn số lần'],['ok','Đủ → RESERVED → IN_FLIGHT, mã giao dịch VDF cố định cho đơn (lệnh cùng mã đã có thì không gửi lại)']]],
+ ['Tra VA và tên thụ hưởng',[['info','Cùng MBV → INHOUSE; khác ngân hàng → FAST hoặc IBPS (cấu hình). IBPS bỏ qua TRF-01, dùng tên trên lệnh'],['fail','VA_NOT_FOUND, BENEFICIARY_ACCOUNT_INVALID, BENEFICIARY_BANK_CODE_INVALID, tên lệch (BENEFICIARY_NAME_MISMATCH) → FAILED_DESTINATION, SMS thất bại'],['wait','Mã khác, timeout → thử lại 30 giây → 15 phút, cảnh báo ở lần thứ 8']]],
+ ['Chuyển VND (TRF-02)',[['ok','SUCCEEDED có mã giao dịch MBV → SETTLED, SMS thành công'],['fail','FAILED hoặc từ chối hẳn (INQUIRY_ID_INVALID, VA_NOT_FOUND, SOURCE_ACCOUNT_INVALID, BENEFICIARY_*, AMOUNT_INVALID, INVALID_PARAM…) → FAILED_DESTINATION, dòng PAYOUT_FAILED (không lộ lý do ngân hàng), SMS thất bại'],['wait','OUT_OF_BUSINESS_HOURS, OUTSIDE_BUSINESS_HOURS, ACCOUNT_BALANCE_INSUFFICIENT, TRANSFER_LIMIT_EXCEEDED, RATE_LIMIT_EXCEEDED → giữ SENDING, gửi lại sau với cùng mã giao dịch'],['unk','PROCESSING, UNKNOWN, timeout, 5xx, 401, mã lạ → giữ lệnh mở, tra TRF-04, không tạo lệnh mới']]],
+ ['Tra lệnh chuyển (TRF-04, TXN-01)',[['info','Quét mỗi 30 giây. Lệnh UNKNOWN có mã tham chiếu nguồn: tìm thêm bút toán ghi nợ trong sao kê Master VND (TXN-01) từ 1 giờ trước lúc gửi'],['info','TRANSACTION_NOT_FOUND → gửi lại TRF-02 cùng mã giao dịch'],['ok','SUCCEEDED, hoặc thấy bút toán trong sao kê → SETTLED'],['fail','FAILED → FAILED_DESTINATION'],['unk','Chưa rõ → tra lại 30 giây, gấp đôi tới 15 phút, không giới hạn; lần thứ 8 cảnh báo, sau đó đối soát thủ công']]]]},
+{id:'ket-qua',t:'4b. Báo kết quả chi cho VV (API 5)',d:'Dòng nào có kết quả là báo ngay, kể cả lô bị từ chối cả lô. Lô không có trạng thái "hoàn tất" riêng; VV đọc batchStatus trong API 5.',
+ lanes:['VDF','VV'],
+ steps:[[0,'Dòng có|kết quả','SETTLED / FAILED'],[0,'Lập thông báo','≤ 1000 dòng, -N1'],[1,'Nhận KQ chi','API 5'],[0,'DELIVERED|hoặc gửi lại',''],[1,'Tự tra cứu','API truy vấn KQ']],
+ rows:[
+ ['Lập thông báo API 5',[['info','Mỗi 30 giây / tenant, tối đa 1000 dòng / thông báo, mã = vdfBatchId-N1, N2…; ký RSA của VDF, không dùng token'],['info','batchStatus: còn dòng chưa có kết quả → PROCESSING; còn lại SUCCESS / PARTIALLY_FAILED / FAILED']]],
+ ['Phản hồi của VV',[['ok','2xx, status ACCEPTED (hoặc không có), không dòng nào REJECTED → DELIVERED'],['fail','2xx có status khác hoặc có dòng REJECTED; 4xx khác 401, 403, 408, 429 → REJECTED, dừng gửi, cảnh báo VV_DELIVERY_REJECTED'],['wait','401, 403, 408, 429, 5xx, timeout → gửi lại 30 giây → 15 phút, quét mỗi 10 giây; quá 10 lần cảnh báo; quá 3 ngày → REJECTED (VV_DELIVERY_RETRY_EXPIRED)']]],
+ ['Tra cứu và hạch toán',[['info','VV tra kết quả chi theo lô / dòng (API truy vấn KQ chi), lịch sử giao dịch, chi tiết đơn'],['info','Sổ hạch toán ghi bút toán kép theo kết quả chi từng đơn'],['info','Trả lại tiền khi FAST / IBPS bị hoàn: xử lý thủ công, ngoài phạm vi code']]]]}
+];
+
+const SM=[
+ {t:'Đơn chuyển tiền (confirm_status → payout_status)',m:[['INIT','vừa tạo, chờ xác nhận'],['CONFIRMED','người gửi đã trả tiền'],['PAID','lô qua kiểm USD']],b:{0:[['CANCELLED','VV huỷ','fail'],['REJECTED','VV từ chối','fail'],['EXPIRED','quá hạn xác nhận','fail']]}},
+ {t:'Lô chi (batch_status)',m:[['AWAITING_DECLARATION','chờ đủ đơn, 600 giây'],['AWAITING_GATE','chờ kiểm USD'],['AUTHORIZED_FOR_CONVERSION','đủ USD, bán USD'],['PAYOUT_AUTHORIZED','đã phát lệnh chi']],b:{0:[['REJECTED','dòng lỗi / quá hạn / VA sai','fail']],1:[['REJECTED_INSUFFICIENT_FUNDS','thiếu USD','fail'],['AWAITING_GATE','chưa đọc được số dư, kiểm lại','wait'],['REJECTED','VA ngừng hoạt động','fail']],2:[['HELD_INSUFFICIENT_VND','đã bán, thiếu VND, kiểm lại 60 giây','wait'],['PAYOUT_FAILED','mọi đơn đã bị đóng','fail']]},n:'Kết quả tổng báo VV qua API 5: PROCESSING / SUCCESS / PARTIALLY_FAILED / FAILED.'},
+ {t:'Lệnh chi từng đơn',m:[['AWAITING_CONFIRMATION','chờ căn cứ người nhận'],['AUTHORIZED','người nhận khớp'],['RESERVED','đã giữ tiền'],['IN_FLIGHT','đã gửi MBV'],['SETTLED','chi thành công, SMS']],b:{0:[['REJECTED','sai TK / tên, không SMS','fail']],1:[['DEFERRED_INSUFFICIENT_FUNDS','thiếu VND, quay lại AUTHORIZED mỗi 60 giây','wait']],3:[['FAILED_DESTINATION','ngân hàng báo thất bại, SMS','fail']]}},
+ {t:'Lệnh gửi MBV (lệnh bán USD, lệnh chuyển VND)',m:[['SENDING','đã tạo mã giao dịch VDF'],['SUCCEEDED','thành công']],b:{0:[['PROCESSING / UNKNOWN','tra FX-04 / TRF-04, không lệnh mới','unk'],['FAILED / REJECTED','bán: lệnh mới sau 5 / 30 phút; chuyển: FAILED_DESTINATION','fail']]},n:'Lệnh chuyển bị từ chối tạm thời (ngoài giờ, thiếu số dư, hạn mức) vẫn giữ SENDING và gửi lại cùng mã.'},
+ {t:'Yêu cầu tạo VA và VA',m:[['PROCESSING','đã gửi VA-01'],['SUCCEEDED','VA vào sổ'],['VA ACTIVE','nhận tiền, giao dịch'],['VA CLOSED','cuối, tiền về thành treo']],b:{0:[['FAILED','MBV từ chối','fail']],2:[['VA SUSPENDED','vẫn ghi có, chặn giao dịch mới; mở lại → ACTIVE','wait']]}},
+ {t:'Khoản tiền về và đề xuất gán lại VA',m:[['SUSPENSE','khoản treo'],['PENDING_APPROVAL','VV đề xuất VA'],['APPLYING','vận hành duyệt, TXN-04'],['SUCCEEDED','khoản ra RECEIVED']],b:{0:[['RECEIVED','VA hợp lệ: vào thẳng, báo API 3','ok']],1:[['REJECTED','vận hành từ chối','fail']],2:[['FAILED','TXN-04 từ chối','fail'],['UNCERTAIN','chưa rõ, chờ thấy tiền về','unk']]}},
+ {t:'Thông báo cho VV (API 3, API 5, webhook VA) và SMS',m:[['PENDING','chờ gửi / gửi lại'],['DELIVERED','VV đã nhận']],b:{0:[['REJECTED','VV từ chối, quá 72 giờ / 3 ngày, tenant đóng','fail']]},n:'SMS người nhận: PENDING / RETRYING → SENT; SMS xác nhận đơn lỗi 3 lần → FAILED. Không gửi SMS khi lệnh chi REJECTED.'}
+];
+
+const ERR=[['API','Retry (thử lại sau)','Không retry','Truy vấn lại','Giao dịch lại'],
+ ['FX-02 báo giá','RATE_UNAVAILABLE, timeout: 5 phút. AMOUNT_INVALID, CURRENCY_NOT_SUPPORTED, INVALID_*, ACCESS_DENIED, mã khác (kể cả FX_LIMIT_EXCEEDED): 30 phút','—','—','DUPLICATE_REQUEST_ID: gọi lại ngay 1 lần'],
+ ['FX-03 bán','—','—','PROCESSING, UNKNOWN, timeout, 5xx, mã ngoài danh sách (VA_STATUS_INVALID, VA_BALANCE_INSUFFICIENT, TRANSACTION_IN_PROCESS, FX_LIMIT_EXCEEDED), SUCCEEDED thiếu trường → FX-04','Lệnh mới mã mới sau 5 phút: QUOTE_EXPIRED, QUOTE_NOT_FOUND, QUOTE_MISMATCH, RATE_NOT_ACCEPTABLE. Sau 30 phút: FAILED, VA_NOT_FOUND, VA_ACCOUNT_NOT_ACTIVE, SOURCE_ACCOUNT_INVALID, ACCOUNT_CURRENCY_MISMATCH, ACCOUNT_BALANCE_INSUFFICIENT. QUOTE_ALREADY_USED: báo giá lại 1 lần, cùng mã'],
+ ['FX-04 tra lệnh bán','INVALID_*, ACCESS_DENIED: tra lại sau 30 phút','HISTORY_LIMIT_EXCEEDED (đối soát tay); NOT_FOUND khi PROCESSING (cảnh báo)','Lỗi khác: tra tiếp, SELL_STUCK sau 30 phút','TRANSACTION_NOT_FOUND (SENDING / UNKNOWN): gửi lại FX-03 cùng mã'],
+ ['VA-02 lấy vaId','Mã khác, timeout: 30 giây → 15 phút','VA_NOT_FOUND → REJECTED','—','—'],
+ ['TRF-01 tra tên','Mã khác, timeout, BENEFICIARY_INQUIRY_FAILED: 30 giây → 15 phút','BENEFICIARY_ACCOUNT_INVALID, BENEFICIARY_BANK_CODE_INVALID, tên lệch','—','—'],
+ ['TRF-02 chuyển VND','OUT_OF_BUSINESS_HOURS, OUTSIDE_BUSINESS_HOURS, ACCOUNT_BALANCE_INSUFFICIENT, TRANSFER_LIMIT_EXCEEDED, RATE_LIMIT_EXCEEDED: gửi lại cùng mã, 30 giây → 15 phút, cảnh báo lần 8','INQUIRY_ID_INVALID, VA_NOT_FOUND, VA_ACCOUNT_NOT_ACTIVE, SOURCE_ACCOUNT_INVALID, BENEFICIARY_*, AMOUNT_INVALID, ORIGINAL_TRANSACTION_REF_REQUIRED, INVALID_PARAM (FCY thêm CURRENCY_NOT_SUPPORTED, ACCOUNT_CURRENCY_MISMATCH, BENEFICIARY_ACCOUNT_NOT_ELIGIBLE)','Timeout, 5xx (kể cả 500 TRANSACTION_FAILED), 401, DUPLICATE_*, INVALID_SIGNATURE, ACCESS_DENIED, mã lạ, mã mới MBV 04/12 → TRF-04','—'],
+ ['TRF-04 tra lệnh chuyển','Chưa rõ: 30 giây → 15 phút, không giới hạn','FAILED → FAILED_DESTINATION','—','TRANSACTION_NOT_FOUND: gửi lại TRF-02 cùng mã']];
+
+const TIME=[['Mục','Mặc định','Ghi chú'],
+ ['Token VV','15 phút','app_id, app_secret'],['Hiệu lực xác thực người nhận','24 giờ','theo tenant'],['Hạn xác nhận đơn','300 giây','60–3600 theo tenant'],['Hạn mức mỗi đơn','500.000.000 VND','cấu hình'],
+ ['Hạn chờ khai báo lô','600 giây','quét lô mỗi 60 giây'],['Giữ lượt ghi lô (API 4)','3000 ms','quá thì 503'],['Kiểm USD về VA','mỗi 60 giây','đệm an toàn 0, không có hạn chờ'],
+ ['Bán USD','mỗi 60 giây','báo giá còn ≥ 5 giây; dùng lại báo giá còn > 60 giây'],['FX-02 / FX-03 thử lại','5 phút / 30 phút','tự hết / không tự hết'],['Tra FX-04 lần đầu','30 giây','SELL_STUCK sau 30 phút'],
+ ['Kiểm VND, chi lại lệnh thiếu tiền','mỗi 60 giây','không giới hạn số lần'],['Tra TRF-04 / retry chi','30 giây → 900 giây','cảnh báo ở lần 8, không giới hạn'],
+ ['API 5','quét 30 giây, ≤ 1000 dòng','gửi lại 30 → 900 giây, tối đa 3 ngày'],['API 3','quét gửi lại 10 giây','30 → 900 giây, tối đa 72 giờ (1–168)'],
+ ['NOTI-01','lệch giờ ±5 phút','nhớ requestId 400 ngày'],['TXN-01 đối soát bù','mỗi 15 phút','24 giờ trước → 10 phút trước, 20 trang × 100'],
+ ['Nhắc khoản treo, nhắc bán USD','08:00 hằng ngày',''],['Dọn token, Request-Id, dấu NOTI-01','hằng giờ','']];
+
+const TODO=['<b>FX_LIMIT_EXCEEDED</b> (hạn mức bán ngoại tệ MBV 250 triệu VND/ngày ≈ 9.650 USD): spec VDF chưa có. FX-02 rơi nhóm 30 phút lặp mãi, FX-03 bị coi chưa rõ và tra FX-04. Lô lớn hơn hạn mức ngày sẽ không bao giờ bán được (staging đã có 2 yêu cầu bán mang mã này).',
+ 'FX-03 có mã mới <code>VA_STATUS_INVALID</code>, <code>VA_BALANCE_INSUFFICIENT</code>, <code>TRANSACTION_IN_PROCESS</code> chưa phân nhóm; <code>RATE_NOT_ACCEPTABLE</code> nay chỉ là failedReason nhưng cấu hình vẫn để ở nhóm tự hết.',
+ 'TRF-02: MBV bỏ <code>OUT_OF_BUSINESS_HOURS</code>, <code>TRANSACTION_FAILED</code>; thêm 6 mã mới (đang rơi nhóm tra lại). Staging 30/11 lại chốt REJECTED với VA_BALANCE_INSUFFICIENT / VA_STATUS_INVALID sau vài lần gửi lại, lệch spec.',
+ 'FX-02 có thêm <code>internalBankRate</code> (tỷ giá vốn); RQ-061 mới kiểm ở FX-01. Khoá <code>cost_rate_spread.USD_VND = 90</code> chưa nhập cho staging.',
+ 'Độ dài: <code>partnerTransactionId</code> và <code>vvRemitBatchId</code> công khai còn 34; Funding và API nội bộ vẫn ghi 50 / 128.',
+ 'TRF-01 bỏ IBPS, thêm <code>BENEFICIARY_INQUIRY_FAILED</code>; NOTI-01 phải trả đúng <code>{"requestId"}</code>, chống trùng theo requestId, chữ ký chỉ khi MBV bật.',
+ 'Danh sách mã lỗi cấu hình ở application.properties, không xem được trong DB. Kiểm kết cục từng lệnh qua <code>cor_bank_fx_sell</code>, <code>cor_bank_fx_sell_request</code>, <code>cor_bank_transfer</code>, <code>cor_bank_exchange_log</code> (DB remitt_corridor_connector).'];
+
+const LBL={ok:'Đi tiếp',fail:'Dừng',wait:'Chờ / thử lại',unk:'Chưa rõ',info:'Ghi chú'};
+
+function swim(id,lanes,steps,label){
+ const LW=112,CW=156,BW=138,BH=62,LH=84,T=6,n=steps.length,W=LW+n*CW+8,H=lanes.length*LH+T*2;
+ const pos=steps.map((s,i)=>({x:LW+i*CW+(CW-BW)/2,y:T+s[0]*LH+(LH-BH)/2}));
+ let o=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}" style="min-width:${Math.min(W,720)}px"><defs><marker id="m-${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+ lanes.forEach((l,i)=>{const y=T+i*LH;o+=`<rect x="0" y="${y}" width="${W}" height="${LH}" fill="var(--lane${i%2})"/><line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="var(--line)"/>`;
+  const w=l.split(' ');o+=`<text x="10" y="${y+LH/2+(w.length>2?-2:4)}" font-size="13" font-weight="800" fill="currentColor">${w.length>2?w.slice(0,2).join(' ')+`</text><text x="10" y="${y+LH/2+14}" font-size="13" font-weight="800" fill="currentColor">`+w.slice(2).join(' '):l}</text>`});
+ o+=`<line x1="${LW-6}" y1="${T}" x2="${LW-6}" y2="${H-T}" stroke="var(--line)"/>`;
+ pos.forEach((p,i)=>{if(!i)return;const a=pos[i-1],sx=a.x+BW,sy=a.y+BH/2,ey=p.y+BH/2,mx=sx+(p.x-sx)/2;
+  o+=`<path d="M${sx} ${sy}H${mx}V${ey}H${p.x-1}" fill="none" stroke="currentColor" stroke-width="1.6" marker-end="url(#m-${id})"/>`});
+ steps.forEach((s,i)=>{const p=pos[i],ln=s[1].split('|'),cx=p.x+BW/2,y0=ln.length>1?(s[2]?18:26):(s[2]?26:36);
+  o+=`<rect x="${p.x}" y="${p.y}" width="${BW}" height="${BH}" rx="8" fill="var(--card)" stroke="var(--ok)" stroke-width="1.6"/>`;
+  o+=`<circle cx="${p.x+2}" cy="${p.y+2}" r="10" fill="var(--ok)"/><text x="${p.x+2}" y="${p.y+6}" font-size="11" font-weight="800" text-anchor="middle" fill="var(--card)">${i+1}</text>`;
+  ln.forEach((t,j)=>o+=`<text x="${cx}" y="${p.y+y0+j*15}" font-size="12.5" font-weight="600" text-anchor="middle" fill="currentColor">${t}</text>`);
+  if(s[2])o+=`<text x="${cx}" y="${p.y+y0+ln.length*15+1}" font-size="11" text-anchor="middle" fill="var(--ok)">${s[2]}</text>`});
+ return o+'</svg>';
+}
+
+document.getElementById('phases').innerHTML=P.map(p=>`<section class="band" id="${p.id}"><div class="wrap"><h2>${p.t}</h2><p class="lede">${p.d}</p>
+<figure class="fig swim"><div class="scroll">${swim(p.id,p.lanes,p.steps,p.t)}</div><figcaption>Đường đi thuận của chặng, đánh số theo thứ tự; các lối rẽ ở bảng dưới.</figcaption></figure>
+<div class="rows">${p.rows.map(r=>`<div class="row"><b>${r[0]}</b><ul>${r[1].map(x=>`<li><span class="k ${x[0]}">${LBL[x[0]]}</span><span>${x[1]}</span></li>`).join('')}</ul></div>`).join('')}</div></div></section>`).join('');
+
+document.getElementById('sms').innerHTML=SM.map(s=>`<div class="sm"><h3>${s.t}</h3><div class="chain">${s.m.map((m,i)=>`${i?'<span class="arrow" aria-hidden="true">→</span>':''}<div class="st"><div class="pill">${m[0]}<small>${m[1]}</small></div>${(s.b[i]||[]).length?`<div class="br">${s.b[i].map(b=>`<div class="pill ${b[2]}">${b[0]}<small>${b[1]}</small></div>`).join('')}</div>`:''}</div>`).join('')}</div>${s.n?`<p class="note">${s.n}</p>`:''}</div>`).join('');
+
+const tbl=(id,rows)=>{document.getElementById(id).innerHTML=`<thead><tr>${rows[0].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map((c,i)=>`<td${i?'':' class="n"'}>${i?c:'<b>'+c+'</b>'}</td>`).join('')}</tr>`).join('')}</tbody>`};
+tbl('errt',ERR);tbl('timet',TIME);
+document.getElementById('todo').innerHTML=TODO.map(t=>`<li>${t}</li>`).join('');
+}
+</script>
+</body>
+</html>
